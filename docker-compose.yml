@@ -1,0 +1,117 @@
+version: '3.8'
+
+services:
+  httpbin:
+    image: kennethreitz/httpbin:latest
+    container_name: httpbin_api
+    ports:
+      - "5000:80"
+    environment:
+      - GUNICORN_CMD_ARGS=--workers=4
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/status/200"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 45s
+    networks:
+      - qa-network
+
+  rabbitmq:
+    image: rabbitmq:3.12-management-alpine
+    container_name: rabbitmq_broker
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - qa-network
+    depends_on:
+      - httpbin
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./config/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9090/-/healthy"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    networks:
+      - qa-network
+    depends_on:
+      - httpbin
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_SECURITY_ADMIN_USER: admin
+    volumes:
+      - grafana_data:/var/lib/grafana
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - qa-network
+    depends_on:
+      - prometheus
+
+  test-runner:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: test_runner
+    environment:
+      BASE_URL: "http://httpbin:80"
+      RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672/"
+      PROMETHEUS_URL: "http://prometheus:9090"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - .:/app
+      - ./allure-results:/app/allure-results
+      - ./html-reports:/app/html-reports
+      - ./logs:/app/logs
+    working_dir: /app
+    networks:
+      - qa-network
+    depends_on:
+      httpbin:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      prometheus:
+        condition: service_healthy
+      grafana:
+        condition: service_healthy
+    command: pytest tests/ -v --alluredir=allure-results --html=html-reports/report.html --self-contained-html
+
+networks:
+  qa-network:
+    driver: bridge
+
+volumes:
+  prometheus_data:
+  grafana_data:

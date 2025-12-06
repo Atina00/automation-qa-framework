@@ -1,0 +1,29 @@
+api:
+  base_url: "https://httpbin.org"
+  timeout: 30
+  verify_ssl: true
+
+test_data:
+  users_count: 50
+  iterations: 3
+  random_seed: 42
+
+retry:
+  max_attempts: 3
+  initial_delay: 1
+  backoff_multiplier: 2
+  max_delay: 10
+
+logging:
+  level: "DEBUG"
+  file: "logs/test_execution.log"
+
+reporting:
+  allure_results_dir: "allure-results"
+  html_report_dir: "html-reports"
+  enable_metrics: true
+
+metrics:
+  prometheus_port: 9090
+  enabled: true
+  collection_interval: 1
